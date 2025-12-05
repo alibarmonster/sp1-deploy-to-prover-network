@@ -3,17 +3,17 @@
 //!
 //! You can run this script using the following command:
 //! ```shell
-//! RUST_LOG=info cargo run --release -- --execute
+//! RUST_LOG=info SP1_PROVER_KEY=... cargo run --release -- --execute
 //! ```
 //! or
 //! ```shell
-//! RUST_LOG=info cargo run --release -- --prove
+//! RUST_LOG=info SP1_PROVER_KEY=... cargo run --release -- --prove
 //! ```
 
 use alloy_sol_types::SolType;
 use clap::Parser;
 use fibonacci_lib::PublicValuesStruct;
-use sp1_sdk::{include_elf, ProverClient, SP1Stdin};
+use sp1_sdk::{include_elf, network::NetworkMode, Prover, ProverClient, SP1Stdin};
 
 /// The ELF (executable and linkable format) file for the Succinct RISC-V zkVM.
 pub const FIBONACCI_ELF: &[u8] = include_elf!("fibonacci-program");
@@ -35,6 +35,8 @@ struct Args {
 fn main() {
     // Setup the logger.
     sp1_sdk::utils::setup_logger();
+
+    // Load environment variables (e.g. SP1_PROVER_KEY).
     dotenv::dotenv().ok();
 
     // Parse the command line arguments.
@@ -46,7 +48,12 @@ fn main() {
     }
 
     // Setup the prover client.
-    let client = ProverClient::from_env();
+    // NOTE: We do not need to hardcode .rpc_url() here.
+    // Passing NetworkMode::Mainnet automatically uses the correct Succinct Mainnet RPC.
+    // Ensure you have `SP1_PROVER_KEY` set in your .env or environment.
+    let client = ProverClient::builder()
+        .network_for(NetworkMode::Mainnet)
+        .build();
 
     // Setup the inputs.
     let mut stdin = SP1Stdin::new();
@@ -56,6 +63,8 @@ fn main() {
 
     if args.execute {
         // Execute the program
+        // Note: Execution happens locally even when using the Network client,
+        // unless you specifically use the simulation modes.
         let (output, report) = client.execute(FIBONACCI_ELF, &stdin).run().unwrap();
         println!("Program executed successfully.");
 
@@ -78,11 +87,8 @@ fn main() {
         let (pk, vk) = client.setup(FIBONACCI_ELF);
 
         // Generate the proof
-        let proof = client
-            .prove(&pk, &stdin)
-            .run()
-            .expect("failed to generate proof");
-
+        // This will submit the proof request to the Succinct Prover Network (Mainnet).
+        let proof = client.prove(&pk, &stdin).groth16().run().unwrap();
         println!("Successfully generated proof!");
 
         // Verify the proof.
